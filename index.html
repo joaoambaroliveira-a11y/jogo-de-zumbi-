@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>Zombie Survival - Auto Fire</title>
+<title>Zombie Survival - Auto Fire Rápido</title>
 <style>
   body {
     margin: 0;
@@ -77,6 +77,11 @@ const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const W = canvas.width, H = canvas.height;
 
+// ⚙️ CONFIGURAÇÕES DE DIFICULDADE / SENSIBILIDADE
+const FIRE_RATE = 4;           // quanto menor = mais rápido atira (4 = muito rápido)
+const AIM_ASSIST_RADIUS = 90;  // raio de "sensibilidade" (aim assist) em pixels
+const BULLET_SPEED = 16;       // velocidade das balas
+
 let player, zombies, bullets, particles, keys, mouse, score, wave, waveTimer, gameOver, spawnTimer;
 
 function init() {
@@ -125,19 +130,40 @@ function spawnZombie() {
   });
 }
 
-// TIRO AUTOMÁTICO
+// 🎯 Encontra o zumbi mais próximo do cursor dentro do raio de sensibilidade
+function getAssistedTarget() {
+  let best = null;
+  let bestDist = AIM_ASSIST_RADIUS;
+  for (const z of zombies) {
+    const d = Math.hypot(z.x - mouse.x, z.y - mouse.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = z;
+    }
+  }
+  return best;
+}
+
+// 🔥 TIRO AUTOMÁTICO RÁPIDO + AIM ASSIST
 function autoShoot() {
   if (player.shootCooldown > 0) return;
-  const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+
+  // Se houver um zumbi perto do cursor, mira nele (sensibilidade/aim assist)
+  const target = getAssistedTarget();
+  const aimX = target ? target.x : mouse.x;
+  const aimY = target ? target.y : mouse.y;
+
+  const angle = Math.atan2(aimY - player.y, aimX - player.x);
   bullets.push({
     x: player.x + Math.cos(angle) * 20,
     y: player.y + Math.sin(angle) * 20,
-    vx: Math.cos(angle) * 12,
-    vy: Math.sin(angle) * 12,
+    vx: Math.cos(angle) * BULLET_SPEED,
+    vy: Math.sin(angle) * BULLET_SPEED,
     r: 4,
-    life: 60
+    life: 60,
+    homing: target // guarda alvo pra leve correção (opcional)
   });
-  player.shootCooldown = 10; // cadência do tiro automático
+  player.shootCooldown = FIRE_RATE;
 }
 
 function createParticles(x, y, color, count) {
@@ -172,7 +198,6 @@ function update() {
 
   player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
 
-  // 🔥 ATIRA AUTOMATICAMENTE SEMPRE
   autoShoot();
   if (player.shootCooldown > 0) player.shootCooldown--;
 
@@ -192,6 +217,19 @@ function update() {
 
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
+
+    // Leve "homing" se o alvo ainda estiver vivo
+    if (b.homing && zombies.includes(b.homing)) {
+      const desired = Math.atan2(b.homing.y - b.y, b.homing.x - b.x);
+      const cur = Math.atan2(b.vy, b.vx);
+      let diff = desired - cur;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const newAngle = cur + diff * 0.15;
+      b.vx = Math.cos(newAngle) * BULLET_SPEED;
+      b.vy = Math.sin(newAngle) * BULLET_SPEED;
+    }
+
     b.x += b.vx;
     b.y += b.vy;
     b.life--;
@@ -294,6 +332,13 @@ function draw() {
   });
   ctx.shadowBlur = 0;
 
+  // Desenha o círculo de sensibilidade (aim assist) ao redor do cursor
+  ctx.strokeStyle = 'rgba(255, 80, 80, 0.25)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(mouse.x, mouse.y, AIM_ASSIST_RADIUS, 0, Math.PI * 2);
+  ctx.stroke();
+
   ctx.save();
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
@@ -305,6 +350,7 @@ function draw() {
   ctx.fillRect(10, -3, 18, 6);
   ctx.restore();
 
+  // Mira
   ctx.strokeStyle = '#ff3333';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
