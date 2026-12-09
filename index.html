@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>Zombie Survival - Com Escudo</title>
+<title>Zombie Survival - Ranking de Jogadores</title>
 <style>
   body {
     margin: 0;
@@ -33,44 +33,145 @@
   }
   #hud span { color: #ff5555; }
   #hud .shield { color: #00ffff; }
-  #gameover {
+  #hud .timer { color: #ffcc00; }
+  #hud .name { color: #44ff44; }
+  
+  /* Telas (Menu e Game Over) */
+  .screen {
     position: absolute;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
     text-align: center;
-    background: rgba(0,0,0,0.8);
-    padding: 30px 50px;
+    background: rgba(0,0,0,0.95);
+    padding: 25px 40px;
     border-radius: 10px;
     display: none;
+    border: 2px solid #444;
+    box-shadow: 0 0 20px rgba(0,0,0,0.8);
+    width: 380px;
   }
-  #gameover h1 { color: #ff3333; margin: 0 0 10px; }
-  #gameover button {
-    margin-top: 15px;
-    padding: 10px 25px;
+  .screen h1 { color: #ff3333; margin: 0 0 15px; font-size: 28px; }
+  .screen p { margin: 5px 0; font-size: 16px; }
+  
+  /* Input de Nome */
+  #nameInput {
+    width: 80%;
+    padding: 10px;
+    margin: 15px 0;
+    font-size: 18px;
+    text-align: center;
+    border: 2px solid #555;
+    border-radius: 5px;
+    background: #222;
+    color: #fff;
+    outline: none;
+    text-transform: uppercase;
+  }
+  #nameInput:focus { border-color: #00ff00; }
+  
+  /* Botões */
+  .btn {
+    padding: 12px 25px;
     font-size: 16px;
     background: #ff3333;
     color: #fff;
     border: none;
     border-radius: 5px;
     cursor: pointer;
+    width: 100%;
+    transition: background 0.2s;
+    font-weight: bold;
   }
-  #gameover button:hover { background: #cc0000; }
+  .btn:hover { background: #cc0000; }
+  .btn-green { background: #00aa00; }
+  .btn-green:hover { background: #008800; }
+
+  /* Tabela de Ranking */
+  .ranking-container {
+    margin: 15px 0;
+    background: #222;
+    border-radius: 5px;
+    padding: 10px;
+    border: 1px solid #333;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .ranking-container h2 {
+    font-size: 16px;
+    margin: 0 0 10px 0;
+    color: #ffcc00;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  th, td {
+    padding: 6px 8px;
+    text-align: left;
+    border-bottom: 1px solid #444;
+  }
+  th {
+    color: #aaa;
+    font-weight: normal;
+    font-size: 12px;
+    text-transform: uppercase;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr.new-record td { color: #00ff00; font-weight: bold; }
+  tr:nth-child(1) td { color: #ffcc00; font-weight: bold; } /* 1º Lugar */
 </style>
 </head>
 <body>
 <div id="game">
   <canvas id="canvas" width="800" height="600"></canvas>
+  
+  <!-- HUD -->
   <div id="hud">
+    Jogador: <span id="hudName" class="name">---</span> | 
+    Tempo: <span id="timerText" class="timer">00:00</span> | 
     Vida: <span id="hp">100</span> | 
     Pontos: <span id="score">0</span> | 
     Onda: <span id="wave">1</span> | 
     Escudo: <span id="shieldText" class="shield">Inativo</span>
   </div>
-  <div id="gameover">
+
+  <!-- Tela de Início (Pedir Nome) -->
+  <div id="startScreen" class="screen" style="display: block;">
+    <h1>ZOMBIE SURVIVAL</h1>
+    <p>Digite seu nome para entrar no Ranking:</p>
+    <input type="text" id="nameInput" maxlength="10" placeholder="SEU NOME" autocomplete="off">
+    <button class="btn btn-green" onclick="startGame()">JOGAR</button>
+  </div>
+
+  <!-- Tela de Game Over -->
+  <div id="gameover" class="screen">
     <h1>VOCÊ MORREU</h1>
-    <p>Pontuação final: <span id="finalScore">0</span></p>
-    <button onclick="restart()">Jogar Novamente</button>
+    <p>Jogador: <strong id="finalName">---</strong></p>
+    <p>Tempo de Sobrevivência: <strong id="finalTime">00:00</strong></p>
+    <p>Pontuação: <span id="finalScore">0</span></p>
+    
+    <div class="ranking-container">
+      <h2>🏆 Melhores Tempos 🏆</h2>
+      <table id="rankingTable">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Jogador</th>
+            <th>Tempo</th>
+            <th>Pontos</th>
+          </tr>
+        </thead>
+        <tbody id="rankingBody">
+          <!-- Preenchido via JS -->
+        </tbody>
+      </table>
+    </div>
+
+    <button class="btn" onclick="restart()">Jogar Novamente</button>
   </div>
 </div>
 
@@ -83,9 +184,12 @@ const W = canvas.width, H = canvas.height;
 const FIRE_RATE = 4;
 const AIM_ASSIST_RADIUS = 90;
 const BULLET_SPEED = 16;
-const SHIELD_DURATION = 360; // 6 segundos (60 fps * 6)
+const SHIELD_DURATION = 360;
 
 let player, zombies, bullets, particles, items, keys, mouse, score, wave, waveTimer, gameOver, spawnTimer;
+let frameCounter;
+let playerName = "ANÔNIMO";
+let isPlaying = false;
 
 function init() {
   player = { x: W/2, y: H/2, r: 15, speed: 4, hp: 100, angle: 0, shootCooldown: 0, shieldTimer: 0 };
@@ -99,14 +203,33 @@ function init() {
   wave = 1;
   waveTimer = 0;
   spawnTimer = 0;
+  frameCounter = 0;
   gameOver = false;
+  isPlaying = true;
   updateHUD();
+}
+
+function startGame() {
+  const input = document.getElementById('nameInput').value.trim();
+  playerName = input !== "" ? input.toUpperCase() : "ANÔNIMO";
+  document.getElementById('hudName').textContent = playerName;
+  document.getElementById('startScreen').style.display = 'none';
+  init();
+}
+
+function formatTime(frames) {
+  const totalSeconds = Math.floor(frames / 60);
+  const m = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+  const s = (totalSeconds % 60).toString().padStart(2, '0');
+  return `${m}:${s}`;
 }
 
 function updateHUD() {
   document.getElementById('hp').textContent = Math.max(0, Math.round(player.hp));
   document.getElementById('score').textContent = score;
   document.getElementById('wave').textContent = wave;
+  document.getElementById('timerText').textContent = formatTime(frameCounter);
+  
   const shieldEl = document.getElementById('shieldText');
   if (player.shieldTimer > 0) {
     shieldEl.textContent = Math.ceil(player.shieldTimer / 60) + 's';
@@ -117,12 +240,20 @@ function updateHUD() {
   }
 }
 
-document.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+document.addEventListener('keydown', e => {
+  if (isPlaying) keys[e.key.toLowerCase()] = true;
+});
 document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
 canvas.addEventListener('mousemove', e => {
   const r = canvas.getBoundingClientRect();
   mouse.x = e.clientX - r.left;
   mouse.y = e.clientY - r.top;
+});
+
+// Permite iniciar o jogo apertando "Enter" no input de nome
+document.getElementById('nameInput').addEventListener('keypress', function(e) {
+  if (e.key === 'Enter') startGame();
 });
 
 function spawnZombie() {
@@ -142,9 +273,8 @@ function spawnZombie() {
   });
 }
 
-// 🎁 Dropa item aleatório ao matar zumbi
 function tryDropItem(x, y) {
-  if (Math.random() < 0.15) { // 15% de chance de dropar escudo
+  if (Math.random() < 0.15) {
     items.push({
       x, y, r: 12, type: 'shield', life: 600, bob: Math.random() * Math.PI * 2
     });
@@ -197,10 +327,49 @@ function createParticles(x, y, color, count) {
   }
 }
 
-function update() {
-  if (gameOver) return;
+// Salva e renderiza o ranking com o NOME do jogador
+function saveAndShowRanking(finalScore, finalFrames) {
+  let ranking = JSON.parse(localStorage.getItem('zombieRanking')) || [];
+  
+  const newRecord = { 
+    name: playerName, 
+    score: finalScore, 
+    frames: finalFrames, 
+    date: Date.now() 
+  };
+  ranking.push(newRecord);
+  
+  // Ordena pelo Tempo (frames) de forma decrescente
+  ranking.sort((a, b) => b.frames - a.frames);
+  
+  // Mantém apenas o Top 5
+  ranking = ranking.slice(0, 5);
+  
+  localStorage.setItem('zombieRanking', JSON.stringify(ranking));
+  
+  const tbody = document.getElementById('rankingBody');
+  tbody.innerHTML = '';
+  
+  ranking.forEach((rec, index) => {
+    const tr = document.createElement('tr');
+    if (rec.date === newRecord.date) tr.className = 'new-record';
+    
+    tr.innerHTML = `
+      <td>${index + 1}º</td>
+      <td style="color: #fff; font-weight: bold;">${rec.name}</td>
+      <td>${formatTime(rec.frames)}</td>
+      <td>${rec.score}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
 
-  // Movimento
+function update() {
+  if (!isPlaying || gameOver) return;
+
+  frameCounter++;
+  if (frameCounter % 60 === 0) updateHUD();
+
   let dx = 0, dy = 0;
   if (keys['w'] || keys['arrowup']) dy -= 1;
   if (keys['s'] || keys['arrowdown']) dy += 1;
@@ -218,13 +387,10 @@ function update() {
   autoShoot();
   if (player.shootCooldown > 0) player.shootCooldown--;
 
-  // Timer do escudo
   if (player.shieldTimer > 0) {
     player.shieldTimer--;
-    if (player.shieldTimer === 0) updateHUD(); // Atualiza HUD quando acaba
   }
 
-  // Spawn
   spawnTimer++;
   const spawnRate = Math.max(20, 90 - wave * 8);
   if (spawnTimer > spawnRate) {
@@ -239,7 +405,6 @@ function update() {
     updateHUD();
   }
 
-  // Balas
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     if (b.homing && zombies.includes(b.homing)) {
@@ -270,7 +435,7 @@ function update() {
           createParticles(z.x, z.y, '#44aa22', 15);
           zombies.splice(j, 1);
           score += 10;
-          tryDropItem(z.x, z.y); // Tenta dropar item
+          tryDropItem(z.x, z.y);
           updateHUD();
         }
         break;
@@ -278,26 +443,29 @@ function update() {
     }
   }
 
-  // Zumbis
   for (let i = zombies.length - 1; i >= 0; i--) {
     const z = zombies[i];
     const a = Math.atan2(player.y - z.y, player.x - z.x);
     z.x += Math.cos(a) * z.speed;
     z.y += Math.sin(a) * z.speed;
 
-    // Dano ao jogador (se não tiver escudo)
     if (Math.hypot(z.x - player.x, z.y - player.y) < z.r + player.r) {
-      if (player.shieldTimer <= 0) { // Só toma dano se o escudo estiver inativo
+      if (player.shieldTimer <= 0) {
         player.hp -= 0.4;
         if (player.hp <= 0) {
           player.hp = 0;
           gameOver = true;
+          isPlaying = false;
+          
+          document.getElementById('finalName').textContent = playerName;
           document.getElementById('finalScore').textContent = score;
+          document.getElementById('finalTime').textContent = formatTime(frameCounter);
+          
+          saveAndShowRanking(score, frameCounter); 
           document.getElementById('gameover').style.display = 'block';
         }
         updateHUD();
       } else {
-        // Efeito visual de repelir o zumbi com o escudo
         const pushAngle = Math.atan2(z.y - player.y, z.x - player.x);
         z.x += Math.cos(pushAngle) * 2;
         z.y += Math.sin(pushAngle) * 2;
@@ -305,21 +473,19 @@ function update() {
     }
   }
 
-  // Itens (Escudo)
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
     item.life--;
-    item.bob += 0.1; // Animação de flutuar
+    item.bob += 0.1;
 
     if (item.life <= 0) {
       items.splice(i, 1);
       continue;
     }
 
-    // Coleta do item
     if (Math.hypot(item.x - player.x, item.y - player.y) < item.r + player.r) {
       if (item.type === 'shield') {
-        player.shieldTimer = SHIELD_DURATION; // Ativa escudo
+        player.shieldTimer = SHIELD_DURATION;
         createParticles(item.x, item.y, '#00ffff', 20);
         updateHUD();
       }
@@ -327,7 +493,6 @@ function update() {
     }
   }
 
-  // Partículas
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.x += p.vx;
@@ -342,7 +507,6 @@ function update() {
 function draw() {
   ctx.clearRect(0, 0, W, H);
 
-  // Grid
   ctx.strokeStyle = '#333';
   ctx.lineWidth = 1;
   for (let x = 0; x < W; x += 40) {
@@ -352,7 +516,6 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
 
-  // Partículas
   particles.forEach(p => {
     ctx.globalAlpha = p.life / 30;
     ctx.fillStyle = p.color;
@@ -362,23 +525,18 @@ function draw() {
   });
   ctx.globalAlpha = 1;
 
-  // Itens (Escudo)
   items.forEach(item => {
-    const offsetY = Math.sin(item.bob) * 3; // Efeito flutuante
+    const offsetY = Math.sin(item.bob) * 3;
     ctx.save();
     ctx.translate(item.x, item.y + offsetY);
     
-    // Brilho de fundo
     ctx.shadowBlur = 15;
     ctx.shadowColor = '#00ffff';
-    
-    // Corpo do item
     ctx.fillStyle = '#00ffff';
     ctx.beginPath();
     ctx.arc(0, 0, item.r, 0, Math.PI * 2);
     ctx.fill();
     
-    // Ícone do escudo (desenhado com linhas)
     ctx.strokeStyle = '#fff';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -394,9 +552,7 @@ function draw() {
     ctx.restore();
   });
 
-  // Zumbis
   zombies.forEach(z => {
-    // Se for o alvo com aim assist, destaca com um círculo brilhante
     if (getAssistedTarget() === z) {
       ctx.strokeStyle = '#ff0000';
       ctx.lineWidth = 2;
@@ -424,7 +580,6 @@ function draw() {
     }
   });
 
-  // Balas
   bullets.forEach(b => {
     ctx.fillStyle = '#ffee00';
     ctx.beginPath();
@@ -435,11 +590,9 @@ function draw() {
   });
   ctx.shadowBlur = 0;
 
-  // Player (com escudo se ativo)
   ctx.save();
   ctx.translate(player.x, player.y);
 
-  // Anel do escudo
   if (player.shieldTimer > 0) {
     ctx.shadowBlur = 20;
     ctx.shadowColor = '#00ffff';
@@ -452,18 +605,15 @@ function draw() {
   }
 
   ctx.rotate(player.angle);
-  // Corpo
   ctx.fillStyle = '#3399ff';
   ctx.beginPath();
   ctx.arc(0, 0, player.r, 0, Math.PI * 2);
   ctx.fill();
   
-  // Arma
   ctx.fillStyle = '#ccc';
   ctx.fillRect(10, -3, 18, 6);
   ctx.restore();
 
-  // Mira (círculo de aim assist)
   ctx.strokeStyle = 'rgba(255, 80, 80, 0.15)';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -493,10 +643,13 @@ function loop() {
 
 function restart() {
   document.getElementById('gameover').style.display = 'none';
-  init();
+  document.getElementById('nameInput').value = "";
+  document.getElementById('startScreen').style.display = 'block';
+  isPlaying = false;
 }
 
 init();
+isPlaying = false; // Pausa o jogo até digitar o nome
 loop();
 </script>
 </body>
