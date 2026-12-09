@@ -1,223 +1,358 @@
-import pygame
-import sys
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Zombie Survival</title>
+<style>
+  body {
+    margin: 0;
+    background: #111;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: Arial, sans-serif;
+    color: #fff;
+    overflow: hidden;
+  }
+  #game {
+    position: relative;
+  }
+  canvas {
+    background: #2a2a2a;
+    border: 3px solid #444;
+    border-radius: 8px;
+    display: block;
+    cursor: crosshair;
+  }
+  #hud {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    font-size: 18px;
+    text-shadow: 1px 1px 2px #000;
+    pointer-events: none;
+  }
+  #hud span { color: #ff5555; }
+  #gameover {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    background: rgba(0,0,0,0.8);
+    padding: 30px 50px;
+    border-radius: 10px;
+    display: none;
+  }
+  #gameover h1 { color: #ff3333; margin: 0 0 10px; }
+  #gameover button {
+    margin-top: 15px;
+    padding: 10px 25px;
+    font-size: 16px;
+    background: #ff3333;
+    color: #fff;
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  #gameover button:hover { background: #cc0000; }
+</style>
+</head>
+<body>
+<div id="game">
+  <canvas id="canvas" width="800" height="600"></canvas>
+  <div id="hud">
+    Vida: <span id="hp">100</span> | 
+    Pontos: <span id="score">0</span> | 
+    Onda: <span id="wave">1</span>
+  </div>
+  <div id="gameover">
+    <h1>VOCÊ MORREU</h1>
+    <p>Pontuação final: <span id="finalScore">0</span></p>
+    <button onclick="restart()">Jogar Novamente</button>
+  </div>
+</div>
 
-# Inicialização do Pygame
-pygame.init()
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
 
-# Configurações da Janela
-LARGURA, ALTURA = 800, 600
-tela = pygame.display.set_mode((LARGURA, ALTURA))
-pygame.display.set_caption("Super Soccer Simulator")
-relogio = pygame.time.Clock()
+let player, zombies, bullets, particles, keys, mouse, score, wave, waveTimer, gameOver, spawnTimer;
 
-# Cores
-VERDE_CAMPO = (34, 139, 34)
-LINHA_CAMPO = (255, 255, 255)
-BRANCO = (255, 255, 255)
-PRETO = (0, 0, 0)
-CINZA = (200, 200, 200)
-AZUL_BOTAO = (30, 144, 255)
-BOTAO_HOVER = (65, 105, 225)
-JOGADOR_COR = (255, 0, 0)
-ADVERSARIO_COR = (0, 0, 255)
+function init() {
+  player = { x: W/2, y: H/2, r: 15, speed: 4, hp: 100, angle: 0, shootCooldown: 0 };
+  zombies = [];
+  bullets = [];
+  particles = [];
+  keys = {};
+  mouse = { x: W/2, y: H/2, down: false };
+  score = 0;
+  wave = 1;
+  waveTimer = 0;
+  spawnTimer = 0;
+  gameOver = false;
+  updateHUD();
+}
 
-# Fontes
-fonte_titulo = pygame.font.SysFont("Arial", 50, bold=True)
-fonte_texto = pygame.font.SysFont("Arial", 30)
-fonte_pequena = pygame.font.SysFont("Arial", 20)
+function updateHUD() {
+  document.getElementById('hp').textContent = Math.max(0, Math.round(player.hp));
+  document.getElementById('score').textContent = score;
+  document.getElementById('wave').textContent = wave;
+}
 
-# Estados do Jogo
-TELA_LOGIN = 0
-TELA_MODO = 1
-EM_JOGO = 2
-estado_atual = TELA_LOGIN
+// Controles
+document.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  mouse.x = e.clientX - r.left;
+  mouse.y = e.clientY - r.top;
+});
+canvas.addEventListener('mousedown', () => mouse.down = true);
+canvas.addEventListener('mouseup', () => mouse.down = false);
 
-# Variáveis do Jogo
-nome_usuario = ""
-modo_jogo = ""
-gols_jogador = 0
-gols_adversario = 0
-tempo_jogo = 0 # Usado no modo Clássico
+function spawnZombie() {
+  let side = Math.floor(Math.random() * 4);
+  let x, y;
+  if (side === 0) { x = Math.random() * W; y = -30; }
+  else if (side === 1) { x = W + 30; y = Math.random() * H; }
+  else if (side === 2) { x = Math.random() * W; y = H + 30; }
+  else { x = -30; y = Math.random() * H; }
 
-# Entidades do Jogo (Posições iniciais)
-jog_x, jog_y = 200, 300
-adv_x, adv_y = 600, 300
-bola_x, bola_y = 400, 300
-bola_vel_x, bola_vel_y = 0, 0
+  const hp = 20 + wave * 8;
+  zombies.push({
+    x, y, r: 14,
+    speed: 0.8 + wave * 0.08 + Math.random() * 0.4,
+    hp, maxHp: hp,
+    color: `hsl(${100 + Math.random()*20}, 50%, ${25 + Math.random()*10}%)`
+  });
+}
 
-def reiniciar_posicoes():
-    global jog_x, jog_y, adv_x, adv_y, bola_x, bola_y, bola_vel_x, bola_vel_y
-    jog_x, jog_y = 200, 300
-    adv_x, adv_y = 600, 300
-    bola_x, bola_y = 400, 300
-    bola_vel_x, bola_vel_y = 0, 0
+function shoot() {
+  if (player.shootCooldown > 0) return;
+  const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  bullets.push({
+    x: player.x + Math.cos(angle) * 20,
+    y: player.y + Math.sin(angle) * 20,
+    vx: Math.cos(angle) * 12,
+    vy: Math.sin(angle) * 12,
+    r: 4,
+    life: 60
+  });
+  player.shootCooldown = 8;
+}
 
-# --- LOOP PRINCIPAL ---
-while True:
-    relogio.tick(60) # 60 FPS
-    
-    # 1. TRATAMENTO DE EVENTOS
-    for evento in pygame.event.get():
-        if evento.type == pygame.QUIT:
-            pygame.quit()
-            sys.exit()
-            
-        if estado_atual == TELA_LOGIN:
-            if evento.type == pygame.KEYDOWN:
-                if evento.key == pygame.K_RETURN:
-                    if nome_usuario.strip() != "":
-                        estado_atual = TELA_MODO
-                elif evento.key == pygame.K_BACKSPACE:
-                    nome_usuario = nome_usuario[:-1]
-                else:
-                    # Limita o nome a 12 caracteres
-                    if len(nome_usuario) < 12 and evento.unicode.isalnum():
-                        nome_usuario += evento.unicode
-                        
-        elif estado_atual == TELA_MODO:
-            if evento.type == pygame.MOUSEBUTTONDOWN:
-                mouse_pos = pygame.mouse.get_pos()
-                # Botão Amistoso
-                if 150 <= mouse_pos[0] <= 350 and 300 <= mouse_pos[1] <= 380:
-                    modo_jogo = "Amistoso"
-                    estado_atual = EM_JOGO
-                    tempo_jogo = 0
-                # Botão Clássico
-                if 450 <= mouse_pos[0] <= 650 and 300 <= mouse_pos[1] <= 380:
-                    modo_jogo = "Clássico"
-                    estado_atual = EM_JOGO
-                    tempo_jogo = 1800 # Ex: 30 segundos de jogo (1800 frames)
+function createParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const s = Math.random() * 4 + 1;
+    particles.push({
+      x, y,
+      vx: Math.cos(a) * s,
+      vy: Math.sin(a) * s,
+      life: 30,
+      color
+    });
+  }
+}
 
-    # 2. LÓGICA DO JOGO E DESENHO DA TELA
-    tela.fill(PRETO)
-    
-    # --- TELA DE LOGIN ---
-    if estado_atual == TELA_LOGIN:
-        txt_titulo = fonte_titulo.render("FUTEBOL STRIKER", True, BRANCO)
-        tela.blit(txt_titulo, (LARGURA//2 - txt_titulo.get_width()//2, 100))
-        
-        txt_instrucao = fonte_texto.render("Digite seu nome de usuário:", True, CINZA)
-        tela.blit(txt_instrucao, (LARGURA//2 - txt_instrucao.get_width()//2, 230))
-        
-        # Caixa de texto
-        pygame.draw.rect(tela, BRANCO, (LARGURA//2 - 150, 300, 300, 50), border_radius=5)
-        txt_nome = fonte_texto.render(nome_usuario, True, PRETO)
-        tela.blit(txt_nome, (LARGURA//2 - 140, 310))
-        
-        txt_aviso = fonte_pequena.render("Pressione ENTER para continuar", True, CINZA)
-        tela.blit(txt_aviso, (LARGURA//2 - txt_aviso.get_width()//2, 380))
+function update() {
+  if (gameOver) return;
 
-    # --- TELA DE SELEÇÃO DE MODO ---
-    elif estado_atual == TELA_MODO:
-        txt_boas_vindas = fonte_titulo.render(f"Olá, {nome_usuario}!", True, BRANCO)
-        tela.blit(txt_boas_vindas, (LARGURA//2 - txt_boas_vindas.get_width()//2, 100))
-        
-        txt_escolha = fonte_texto.render("Escolha o tipo de jogo:", True, CINZA)
-        tela.blit(txt_escolha, (LARGURA//2 - txt_escolha.get_width()//2, 200))
-        
-        # Botões de modo de jogo
-        mouse_pos = pygame.mouse.get_pos()
-        
-        # Amistoso
-        cor_am = BOTAO_HOVER if 150 <= mouse_pos[0] <= 350 and 300 <= mouse_pos[1] <= 380 else AZUL_BOTAO
-        pygame.draw.rect(tela, cor_am, (150, 300, 200, 80), border_radius=10)
-        txt_am = fonte_texto.render("Amistoso", True, BRANCO)
-        tela.blit(txt_am, (250 - txt_am.get_width()//2, 325))
-        
-        # Clássico
-        cor_cl = BOTAO_HOVER if 450 <= mouse_pos[0] <= 650 and 300 <= mouse_pos[1] <= 380 else AZUL_BOTAO
-        pygame.draw.rect(tela, cor_cl, (450, 300, 200, 80), border_radius=10)
-        txt_cl = fonte_texto.render("Clássico", True, BRANCO)
-        tela.blit(txt_cl, (550 - txt_cl.get_width()//2, 325))
-        
-        # Descrições simples
-        desc_am = fonte_pequena.render("Sem limite de tempo.", True, CINZA)
-        desc_cl = fonte_pequena.render("Jogo rápido com tempo.", True, CINZA)
-        tela.blit(desc_am, (250 - desc_am.get_width()//2, 390))
-        tela.blit(desc_cl, (550 - desc_cl.get_width()//2, 390))
+  // Movimento do jogador
+  let dx = 0, dy = 0;
+  if (keys['w'] || keys['arrowup']) dy -= 1;
+  if (keys['s'] || keys['arrowdown']) dy += 1;
+  if (keys['a'] || keys['arrowleft']) dx -= 1;
+  if (keys['d'] || keys['arrowright']) dx += 1;
+  if (dx || dy) {
+    const len = Math.hypot(dx, dy);
+    player.x += (dx / len) * player.speed;
+    player.y += (dy / len) * player.speed;
+    player.x = Math.max(player.r, Math.min(W - player.r, player.x));
+    player.y = Math.max(player.r, Math.min(H - player.r, player.y));
+  }
 
-    # --- EM JOGO (GAMEPLAY) ---
-    elif estado_atual == EM_JOGO:
-        # Movimentação do Jogador (Setas)
-        teclas = pygame.key.get_pressed()
-        if teclas[pygame.K_LEFT] and jog_x > 20: jog_x -= 5
-        if teclas[pygame.K_RIGHT] and jog_x < LARGURA - 20: jog_x += 5
-        if teclas[pygame.K_UP] and jog_y > 20: jog_y -= 5
-        if teclas[pygame.K_DOWN] and jog_y < ALTURA - 20: jog_y += 5
-        
-        # IA do Adversário bem simples (segue a bola se ela estiver do lado dele)
-        if adv_x > bola_x and adv_x > 400: adv_x -= 3
-        if adv_x < bola_x: adv_x += 3
-        if adv_y > bola_y: adv_y -= 3
-        if adv_y < bola_y: adv_y += 3
+  player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+  if (mouse.down) shoot();
+  if (player.shootCooldown > 0) player.shootCooldown--;
 
-        # Lógica do Modo Clássico (Contagem regressiva)
-        if modo_jogo == "Clássico":
-            tempo_jogo -= 1
-            if tempo_jogo <= 0:
-                estado_atual = TELA_MODO # Volta para a seleção quando o tempo acaba
-                gols_jogador = 0
-                gols_adversario = 0
-                reiniciar_posicoes()
+  // Spawn de zumbis
+  spawnTimer++;
+  const spawnRate = Math.max(20, 90 - wave * 8);
+  if (spawnTimer > spawnRate) {
+    spawnZombie();
+    spawnTimer = 0;
+  }
 
-        # Física da bola (atrito básico)
-        bola_x += bola_vel_x
-        bola_y += bola_vel_y
-        bola_vel_x *= 0.95
-        bola_vel_y *= 0.95
+  // Onda a cada 20 segundos
+  waveTimer++;
+  if (waveTimer > 60 * 20) {
+    wave++;
+    waveTimer = 0;
+    updateHUD();
+  }
 
-        # Colisão Jogador -> Bola
-        dist_jog_bola = ((jog_x - bola_x)**2 + (jog_y - bola_y)**2)**0.5
-        if dist_jog_bola < 30: # Raio jogador(20) + Raio bola(10)
-            bola_vel_x = (bola_x - jog_x) * 0.5
-            bola_vel_y = (bola_y - jog_y) * 0.5
+  // Balas
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.x += b.vx;
+    b.y += b.vy;
+    b.life--;
+    if (b.life <= 0 || b.x < 0 || b.x > W || b.y < 0 || b.y > H) {
+      bullets.splice(i, 1);
+      continue;
+    }
+    // Colisão com zumbis
+    for (let j = zombies.length - 1; j >= 0; j--) {
+      const z = zombies[j];
+      if (Math.hypot(b.x - z.x, b.y - z.y) < z.r + b.r) {
+        z.hp -= 15;
+        createParticles(b.x, b.y, '#ffaa00', 5);
+        bullets.splice(i, 1);
+        if (z.hp <= 0) {
+          createParticles(z.x, z.y, '#44aa22', 15);
+          zombies.splice(j, 1);
+          score += 10;
+          updateHUD();
+        }
+        break;
+      }
+    }
+  }
 
-        # Colisão Adversário -> Bola
-        dist_adv_bola = ((adv_x - bola_x)**2 + (adv_y - bola_y)**2)**0.5
-        if dist_adv_bola < 30:
-            bola_vel_x = (bola_x - adv_x) * 0.5
-            bola_vel_y = (bola_y - adv_y) * 0.5
+  // Zumbis
+  for (let i = zombies.length - 1; i >= 0; i--) {
+    const z = zombies[i];
+    const a = Math.atan2(player.y - z.y, player.x - z.x);
+    z.x += Math.cos(a) * z.speed;
+    z.y += Math.sin(a) * z.speed;
 
-        # Colisão da bola com as bordas do campo
-        if bola_y <= 15 or bola_y >= ALTURA - 15:
-            bola_vel_y *= -1
-        if bola_x <= 15 or bola_x >= LARGURA - 15:
-            # Verifica se foi Gol nas traves centrais (entre Y=200 e Y=400)
-            if 200 <= bola_y <= 400:
-                if bola_x <= 15:
-                    gols_adversario += 1
-                else:
-                    gols_jogador += 1
-                reiniciar_posicoes()
-            else:
-                bola_vel_x *= -1
+    // Dano ao jogador
+    if (Math.hypot(z.x - player.x, z.y - player.y) < z.r + player.r) {
+      player.hp -= 0.4;
+      if (player.hp <= 0) {
+        player.hp = 0;
+        gameOver = true;
+        document.getElementById('finalScore').textContent = score;
+        document.getElementById('gameover').style.display = 'block';
+      }
+      updateHUD();
+    }
+  }
 
-        # --- DESENHO DO CAMPO ---
-        tela.fill(VERDE_CAMPO)
-        # Linhas do campo
-        pygame.draw.rect(tela, LINHA_CAMPO, (10, 10, LARGURA-20, ALTURA-20), 3)
-        pygame.draw.line(tela, LINHA_CAMPO, (LARGURA//2, 10), (LARGURA//2, ALTURA-10), 3)
-        pygame.draw.circle(tela, LINHA_CAMPO, (LARGURA//2, ALTURA//2), 70, 3)
-        
-        # Gols (Traves)
-        pygame.draw.rect(tela, BRANCO, (0, 200, 15, 200))
-        pygame.draw.rect(tela, BRANCO, (LARGURA-15, 200, 15, 200))
+  // Partículas
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vx *= 0.95;
+    p.vy *= 0.95;
+    p.life--;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
 
-        # Desenhar Personagens e Bola
-        pygame.draw.circle(tela, JOGADOR_COR, (int(jog_x), int(jog_y)), 20) # Jogador
-        pygame.draw.circle(tela, ADVERSARIO_COR, (int(adv_x), int(adv_y)), 20) # Adversário
-        pygame.draw.circle(tela, BRANCO, (int(bola_x), int(bola_y)), 10) # Bola
+function draw() {
+  ctx.clearRect(0, 0, W, H);
 
-        # Placar e Infos
-        txt_placar = fonte_texto.render(f"{nome_usuario} {gols_jogador} x {gols_adversario} Robô", True, BRANCO)
-        tela.blit(txt_placar, (LARGURA//2 - txt_placar.get_width()//2, 20))
-        
-        # Info do Modo no topo
-        txt_info_modo = fonte_pequena.render(f"Modo: {modo_jogo}", True, CINZA)
-        tela.blit(txt_info_modo, (20, 20))
-        
-        if modo_jogo == "Clássico":
-            txt_tempo = fonte_pequena.render(f"Tempo restante: {tempo_jogo // 60}s", True, CINZA)
-            tela.blit(txt_tempo, (LARGURA - 160, 20))
+  // Grid
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 40) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
 
-    pygame.display.flip()
+  // Partículas
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life / 30;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // Zumbis
+  zombies.forEach(z => {
+    ctx.fillStyle = z.color;
+    ctx.beginPath();
+    ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2);
+    ctx.fill();
+    // Olhos
+    ctx.fillStyle = '#ff0000';
+    ctx.beginPath();
+    ctx.arc(z.x - 4, z.y - 3, 2.5, 0, Math.PI * 2);
+    ctx.arc(z.x + 4, z.y - 3, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Barra de vida
+    if (z.hp < z.maxHp) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(z.x - 15, z.y - z.r - 10, 30, 4);
+      ctx.fillStyle = '#ff3333';
+      ctx.fillRect(z.x - 15, z.y - z.r - 10, 30 * (z.hp / z.maxHp), 4);
+    }
+  });
+
+  // Balas
+  bullets.forEach(b => {
+    ctx.fillStyle = '#ffee00';
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = '#ffee00';
+  });
+  ctx.shadowBlur = 0;
+
+  // Jogador
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(player.angle);
+  // Corpo
+  ctx.fillStyle = '#3399ff';
+  ctx.beginPath();
+  ctx.arc(0, 0, player.r, 0, Math.PI * 2);
+  ctx.fill();
+  // Arma
+  ctx.fillStyle = '#ccc';
+  ctx.fillRect(10, -3, 18, 6);
+  ctx.restore();
+
+  // Mira
+  ctx.strokeStyle = '#ff3333';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(mouse.x, mouse.y, 10, 0, Math.PI * 2);
+  ctx.moveTo(mouse.x - 15, mouse.y);
+  ctx.lineTo(mouse.x - 5, mouse.y);
+  ctx.moveTo(mouse.x + 5, mouse.y);
+  ctx.lineTo(mouse.x + 15, mouse.y);
+  ctx.moveTo(mouse.x, mouse.y - 15);
+  ctx.lineTo(mouse.x, mouse.y - 5);
+  ctx.moveTo(mouse.x, mouse.y + 5);
+  ctx.lineTo(mouse.x, mouse.y + 15);
+  ctx.stroke();
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function restart() {
+  document.getElementById('gameover').style.display = 'none';
+  init();
+}
+
+init();
+loop();
+</script>
+</body>
+</html>
