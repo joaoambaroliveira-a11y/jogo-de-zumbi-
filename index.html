@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<title>Zombie Survival</title>
+<title>Zombie Survival - Auto Fire</title>
 <style>
   body {
     margin: 0;
@@ -15,9 +15,7 @@
     color: #fff;
     overflow: hidden;
   }
-  #game {
-    position: relative;
-  }
+  #game { position: relative; }
   canvas {
     background: #2a2a2a;
     border: 3px solid #444;
@@ -87,7 +85,7 @@ function init() {
   bullets = [];
   particles = [];
   keys = {};
-  mouse = { x: W/2, y: H/2, down: false };
+  mouse = { x: W/2, y: H/2 };
   score = 0;
   wave = 1;
   waveTimer = 0;
@@ -102,7 +100,6 @@ function updateHUD() {
   document.getElementById('wave').textContent = wave;
 }
 
-// Controles
 document.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
 document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 canvas.addEventListener('mousemove', e => {
@@ -110,8 +107,6 @@ canvas.addEventListener('mousemove', e => {
   mouse.x = e.clientX - r.left;
   mouse.y = e.clientY - r.top;
 });
-canvas.addEventListener('mousedown', () => mouse.down = true);
-canvas.addEventListener('mouseup', () => mouse.down = false);
 
 function spawnZombie() {
   let side = Math.floor(Math.random() * 4);
@@ -130,7 +125,8 @@ function spawnZombie() {
   });
 }
 
-function shoot() {
+// TIRO AUTOMÁTICO
+function autoShoot() {
   if (player.shootCooldown > 0) return;
   const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
   bullets.push({
@@ -141,7 +137,7 @@ function shoot() {
     r: 4,
     life: 60
   });
-  player.shootCooldown = 8;
+  player.shootCooldown = 10; // cadência do tiro automático
 }
 
 function createParticles(x, y, color, count) {
@@ -161,7 +157,6 @@ function createParticles(x, y, color, count) {
 function update() {
   if (gameOver) return;
 
-  // Movimento do jogador
   let dx = 0, dy = 0;
   if (keys['w'] || keys['arrowup']) dy -= 1;
   if (keys['s'] || keys['arrowdown']) dy += 1;
@@ -176,10 +171,11 @@ function update() {
   }
 
   player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
-  if (mouse.down) shoot();
+
+  // 🔥 ATIRA AUTOMATICAMENTE SEMPRE
+  autoShoot();
   if (player.shootCooldown > 0) player.shootCooldown--;
 
-  // Spawn de zumbis
   spawnTimer++;
   const spawnRate = Math.max(20, 90 - wave * 8);
   if (spawnTimer > spawnRate) {
@@ -187,7 +183,6 @@ function update() {
     spawnTimer = 0;
   }
 
-  // Onda a cada 20 segundos
   waveTimer++;
   if (waveTimer > 60 * 20) {
     wave++;
@@ -195,7 +190,6 @@ function update() {
     updateHUD();
   }
 
-  // Balas
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     b.x += b.vx;
@@ -205,7 +199,6 @@ function update() {
       bullets.splice(i, 1);
       continue;
     }
-    // Colisão com zumbis
     for (let j = zombies.length - 1; j >= 0; j--) {
       const z = zombies[j];
       if (Math.hypot(b.x - z.x, b.y - z.y) < z.r + b.r) {
@@ -223,14 +216,12 @@ function update() {
     }
   }
 
-  // Zumbis
   for (let i = zombies.length - 1; i >= 0; i--) {
     const z = zombies[i];
     const a = Math.atan2(player.y - z.y, player.x - z.x);
     z.x += Math.cos(a) * z.speed;
     z.y += Math.sin(a) * z.speed;
 
-    // Dano ao jogador
     if (Math.hypot(z.x - player.x, z.y - player.y) < z.r + player.r) {
       player.hp -= 0.4;
       if (player.hp <= 0) {
@@ -243,7 +234,6 @@ function update() {
     }
   }
 
-  // Partículas
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.x += p.vx;
@@ -258,7 +248,6 @@ function update() {
 function draw() {
   ctx.clearRect(0, 0, W, H);
 
-  // Grid
   ctx.strokeStyle = '#333';
   ctx.lineWidth = 1;
   for (let x = 0; x < W; x += 40) {
@@ -268,7 +257,6 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
 
-  // Partículas
   particles.forEach(p => {
     ctx.globalAlpha = p.life / 30;
     ctx.fillStyle = p.color;
@@ -278,19 +266,16 @@ function draw() {
   });
   ctx.globalAlpha = 1;
 
-  // Zumbis
   zombies.forEach(z => {
     ctx.fillStyle = z.color;
     ctx.beginPath();
     ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2);
     ctx.fill();
-    // Olhos
     ctx.fillStyle = '#ff0000';
     ctx.beginPath();
     ctx.arc(z.x - 4, z.y - 3, 2.5, 0, Math.PI * 2);
     ctx.arc(z.x + 4, z.y - 3, 2.5, 0, Math.PI * 2);
     ctx.fill();
-    // Barra de vida
     if (z.hp < z.maxHp) {
       ctx.fillStyle = '#000';
       ctx.fillRect(z.x - 15, z.y - z.r - 10, 30, 4);
@@ -299,7 +284,6 @@ function draw() {
     }
   });
 
-  // Balas
   bullets.forEach(b => {
     ctx.fillStyle = '#ffee00';
     ctx.beginPath();
@@ -310,21 +294,17 @@ function draw() {
   });
   ctx.shadowBlur = 0;
 
-  // Jogador
   ctx.save();
   ctx.translate(player.x, player.y);
   ctx.rotate(player.angle);
-  // Corpo
   ctx.fillStyle = '#3399ff';
   ctx.beginPath();
   ctx.arc(0, 0, player.r, 0, Math.PI * 2);
   ctx.fill();
-  // Arma
   ctx.fillStyle = '#ccc';
   ctx.fillRect(10, -3, 18, 6);
   ctx.restore();
 
-  // Mira
   ctx.strokeStyle = '#ff3333';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
